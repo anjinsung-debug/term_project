@@ -24,7 +24,7 @@ from pacs import comparison  # noqa: E402
 from pacs.algorithms import canny  # noqa: E402
 from prepare_samples import DEGRADATIONS, degrade, write_png  # noqa: E402
 
-SEED = 2026
+SEED = 2026  # Canny 가공용. ROI 쌍은 SEED + 1 로 따로 만든다 (입력 영상 수와 상관없이 같은 쌍이 나오게)
 OUT = Path("results/experiment_review")
 THRESHOLD_PAIRS = [(25, 75), (50, 150), (100, 200)]  # 가운데가 기본값
 VARIANTS = ["original"] + list(DEGRADATIONS)
@@ -195,7 +195,8 @@ def manual_sheet(pairs, n=20):
         sheet.append({"no": i, "검토자A 메모": roi_memo(p["roi_a"]), "검토자B 메모": roi_memo(p["roi_b"]),
                       "내 판단(일치/불일치)": "", "걸린 시간(초)": ""})
         auto = comparison.judge(p["roi_a"], p["roi_b"])
-        answers.append({"no": i, "자동 판정": "일치" if auto["verdict"] == "match" else "불일치",
+        expected = {"match": "일치", "mismatch": "불일치", None: "경계(정답 없음)"}[PAIR_KINDS[p["kind"]][1]]
+        answers.append({"no": i, "정답": expected, "쌍 종류": PAIR_KINDS[p["kind"]][0], "자동 판정": "일치" if auto["verdict"] == "match" else "불일치",
                         "IoU": "-" if auto["iou"] is None else auto["iou"]})
     return sheet, answers
 
@@ -217,18 +218,19 @@ def md_table(rows):
 
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):  # 한국어 Windows 콘솔(cp949)에서도 출력이 깨지지 않게
+        sys.stdout.reconfigure(encoding="utf-8")
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     paths = sys.argv[1:]
-    rng = np.random.default_rng(SEED)
     OUT.mkdir(parents=True, exist_ok=True)
 
-    canny_rows, tiles = canny_experiment(paths, rng)
+    canny_rows, tiles = canny_experiment(paths, np.random.default_rng(SEED))
     write_csv(OUT / "1_canny_edge_ratio.csv", canny_rows)
     save_grid(tiles, OUT / "1_canny_grid.png")
 
     h, w = read_gray(paths[0]).shape
-    pairs = make_pairs(w, h, rng)
+    pairs = make_pairs(w, h, np.random.default_rng(SEED + 1))
     per_pair, summary = detection_experiment(pairs)
     ranges = iou_ranges(pairs)
     write_csv(OUT / "2_pairs.csv", per_pair)
@@ -241,14 +243,15 @@ def main():
 
     report = [
         "# 실험 결과 (scripts/experiment_review.py, seed 2026)",
-        "", "## 1. Canny 경계 비율(%) — 행: 영상 가공, 열: (낮은, 높은) 임계값", "",
+        "", "입력 영상: " + ", ".join(Path(x).name for x in paths) + f" (ROI 쌍은 첫 영상 크기 {w}x{h} 기준)",
+        "", "## 1. Canny 경계 비율(%) · 행: 영상 가공, 열: (낮은, 높은) 임계값", "",
         md_table(pivot(canny_rows)),
         "", "비교 그림: 1_canny_grid.png (행 = 원본·어둡게·대비 낮게·잡음·흐림, 열 = 영상 · 25/75 · 50/150 · 100/200)",
-        "", f"## 2. 불일치 감지 — ROI 쌍 {len(pairs)}개 (종류별 {PAIRS_PER_KIND}개, 섞어서 판정)", "",
+        "", f"## 2. 불일치 감지 · ROI 쌍 {len(pairs)}개 (종류별 {PAIRS_PER_KIND}개, 섞어서 판정)", "",
         "### 종류별 IoU 범위", "", md_table(ranges),
         "", "### 겹침 기준별 결과", "", md_table(summary),
         "", "## 3. 수동 대조", "",
-        "3_manual_sheet.csv를 열어 메모만 보고 20쌍의 일치/불일치를 고르고 시간을 잰 뒤, 3_manual_answers.csv(자동 판정)와 비교한다.",
+        "3_manual_sheet.csv를 열어 메모만 보고 20쌍의 일치/불일치를 고르고 시간을 잰 뒤, 3_manual_answers.csv(정답·자동 판정)와 비교한다. 경계 사례는 채점에서 뺀다.",
     ]
     (OUT / "results.md").write_text("\n".join(report), encoding="utf-8")
     print("\n".join(report))
