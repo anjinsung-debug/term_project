@@ -88,3 +88,11 @@ def test_require_role():
         auth.require_role({"role": "reviewer"}, "manager")
     with pytest.raises(PermissionError, match="로그인이 필요"):
         auth.require_role(None, "manager")
+
+
+def test_logout_clears_screen_inputs(monkeypatch):
+    """로그아웃하면 화면 입력값(ROI 선택·메모 등)도 지운다. 같은 브라우저의 다음 사용자에게 남으면 블라인드 규칙이 깨진다 (#61)."""
+    state = {auth.SESSION_KEY: {"uid": "a"}, "review_case1": {"selection": "A의 ROI"}, "memo_case1": "A 메모"}
+    monkeypatch.setattr(auth.st, "session_state", state)
+    auth.logout()
+    assert state == {}

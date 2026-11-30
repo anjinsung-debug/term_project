@@ -86,7 +86,9 @@ def current_user():
 
 
 def logout():
-    st.session_state.pop(SESSION_KEY, None)
+    # 로그인 정보만이 아니라 화면 입력값(ROI 선택·메모 등)도 모두 지운다.
+    # 위젯 값이 남으면 같은 브라우저로 로그인한 다음 사람에게 앞 사람의 ROI가 보인다 (#61, 블라인드 규칙).
+    st.session_state.clear()
 
 
 def login_form():
