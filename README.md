@@ -40,6 +40,7 @@
 | `scripts/prepare_samples.py` | 시연·실험용 영상 고르기와 가공본 만들기 |
 | `scripts/fetch_dicom_samples.py` | 시연용 DICOM 흉부 X-ray 받기 (LIDC-IDRI) |
 | `pacs/algorithms/clahe.py` | CLAHE |
+| `pacs/segmentation.py` | AI 폐 영역 분할 (사전학습 모델 추론·결과 저장, 아래 "AI 모델") |
 
 ### 블라인드 이중 검토와 ROI 불일치 감지 (고영민)
 
@@ -134,6 +135,16 @@ pip install -r requirements.txt
 ```
 
 macOS와 Linux에서는 두 번째 명령 대신 `source .venv/bin/activate`를 씁니다.
+
+### AI 모델
+
+케이스 상세의 "AI 폐 분할" 탭은 사전학습 모델로 흉부 X-ray의 폐 영역을 구분해 윤곽선으로 보여줍니다 (`pacs/segmentation.py`, Issue #65). 모델을 새로 학습하지 않습니다.
+
+- 모델: [TorchXRayVision](https://github.com/mlmed/torchxrayvision) `baseline_models.chestx_det.PSPNet` (흉부 해부 구조 14종 분할), 그중 Left Lung·Right Lung만 씁니다. 라이브러리 라이선스 Apache 2.0.
+- 가중치: `pspnet_chestxray_best_model_4.pth` (약 273MB). 처음 실행할 때 `~/.torchxrayvision/models_data/`로 자동으로 받습니다. JCloud에서는 `deploy/setup.sh`가 미리 받습니다.
+- `torch`는 CPU용(`+cpu`)을 씁니다. `requirements.txt` 맨 위의 `--extra-index-url`이 그 주소입니다.
+- 결과는 영상마다 한 번만 만들어 `results/{영상ID}/ai_pspnet4.png`(마스크)와 Firestore `ai_results`에 저장하고, 다음부터는 저장된 결과를 보여줍니다. 서버(RAM 2GB)에서 모델이 최대 약 960MB를 써서, 한 번에 한 건만 추론합니다.
+- 인용: Cohen, J. P., et al. "TorchXRayVision: A library of chest X-ray datasets and models." MIDL 2022. / Lian, J., et al. "A Structure-Aware Relation Network for Thoracic Diseases Detection and Segmentation." IEEE TMI, 2021 (ChestX-Det 데이터).
 
 ## 로컬 실행
 

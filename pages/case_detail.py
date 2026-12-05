@@ -1,7 +1,7 @@
 """케이스 상세 화면 (모든 역할). 볼 수 있는 케이스의 정보와 영상을 보여준다."""
 import streamlit as st
 
-from pacs import algorithms, auth, cases, config, notes, processing, reviews, roi as roi_mod, viewer, workflow
+from pacs import algorithms, auth, cases, config, notes, processing, reviews, roi as roi_mod, segmentation, viewer, workflow
 
 user = auth.require_login()
 st.header("케이스 상세")
@@ -213,7 +213,7 @@ try:
 except ValueError as e:
     st.error(f"{e} 등록 담당자에게 다시 올려 달라고 요청해 주세요.")
     st.stop()
-view_tab, compare_tab, history_tab = st.tabs(["영상 보기 · ROI 선택", "처리 결과 비교", "처리 이력"])
+view_tab, compare_tab, history_tab, ai_tab = st.tabs(["영상 보기 · ROI 선택", "처리 결과 비교", "처리 이력", "AI 폐 분할"])
 
 with view_tab:
     roi = viewer.show(gray, key=f"view_{case_id}", select_roi=True)
@@ -298,3 +298,39 @@ with history_tab:
                 if source is not image:
                     st.caption("다시 올리기 전의 영상으로 만든 결과입니다. 그 원본과 비교합니다.")
                 viewer.compare(viewer.to_gray(source["bytes"]), viewer.to_gray(result["bytes"]), key=f"hist_{log['id']}")
+
+# --- AI 폐 영역 분할 (pacs/segmentation.py, Issue #65). 영상마다 한 번 추론해 저장하고 다시 보여준다. ---
+with ai_tab:
+    st.caption(
+        f"사전학습 모델 {segmentation.MODEL} ({segmentation.MODEL_VERSION})로 폐 영역을 구분합니다. "
+        f"출처: {segmentation.MODEL_SOURCE}. 해부 구조만 구분하며 진단하지 않습니다. 교육용 결과입니다."
+    )
+    try:
+        ai = segmentation.get_result(user, case_id)
+    except cases.CaseError as e:
+        st.error(str(e))
+        ai = None
+    if ai is None:
+        st.info("아직 AI 분할 결과가 없습니다. 영상마다 한 번 실행하면 결과가 저장됩니다.")
+        if st.button("AI 폐 분할 실행", key=f"ai_run_{case_id}"):
+            with st.spinner("AI 모델로 폐 영역을 찾는 중입니다. 서버에서 처음 실행할 때는 30초쯤 걸립니다."):
+                try:
+                    segmentation.run(user, case_id)
+                except (segmentation.SegmentationError, cases.CaseError, PermissionError) as e:
+                    st.error(str(e))
+                else:
+                    st.rerun()
+    else:
+        viewer.show(segmentation.overlay(gray, ai["left"], ai["right"]), key=f"ai_view_{case_id}")
+        s = ai["stats"]
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("폐 면적 비율", f"{s['lung_ratio']:.1%}")
+        c2.metric("왼쪽 폐 (주황)", f"{s['left_ratio']:.1%}")
+        c3.metric("오른쪽 폐 (하늘색)", f"{s['right_ratio']:.1%}")
+        inside = segmentation.roi_in_lung(ai["left"] | ai["right"], roi)
+        c4.metric("ROI가 폐 안에 든 비율", "-" if inside is None else f"{inside:.0%}")
+        st.caption(
+            "왼쪽·오른쪽은 환자 기준입니다 (영상에서는 왼쪽 폐가 오른편). "
+            + ("ROI는 '영상 보기 · ROI 선택' 탭에서 그리면 폐 안에 든 비율을 보여줍니다 (참고 정보, 판정에는 쓰지 않음). " if inside is None else "")
+            + f"{cases.format_kst(ai.get('executed_at'), with_seconds=True)} 실행 · 추론 {ai.get('duration_s', '-')}초"
+        )

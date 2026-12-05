@@ -1,3 +1,5 @@
+# torch는 CPU용을 받는다 (서버에 GPU가 없음, CUDA판은 수 GB). +cpu 버전이 이 주소에만 있다.
+--extra-index-url https://download.pytorch.org/whl/cpu
 streamlit==1.67.0
 firebase-admin==7.8.0
 requests==2.34.2
@@ -8,3 +10,6 @@ pydicom==3.0.2
 plotly==7.1.0
 pytest==9.2.0
 pandas==3.1.1
+torch==2.15.0+cpu
+torchvision==0.29.2+cpu
+torchxrayvision==1.5.7

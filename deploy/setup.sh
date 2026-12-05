@@ -31,6 +31,15 @@ sudo apt-get install -y -qq python3-venv
 .venv/bin/pip install -q --upgrade pip
 .venv/bin/pip install -q -r requirements.txt
 
+# 2-1) AI 폐 분할 모델 가중치(약 273MB)를 미리 받아 둔다 (pacs/segmentation.py, Issue #65).
+# 받지 않으면 첫 실행 때 화면에서 내려받느라 오래 걸린다. 모델을 불러오지 않고 파일만 받아 메모리를 쓰지 않는다.
+WEIGHTS=~/.torchxrayvision/models_data/pspnet_chestxray_best_model_4.pth
+if [ ! -s "$WEIGHTS" ]; then
+  mkdir -p "$(dirname "$WEIGHTS")"
+  curl -fsSL -o "$WEIGHTS.part" https://github.com/mlmed/torchxrayvision/releases/download/v1/pspnet_chestxray_best_model_4.pth
+  mv "$WEIGHTS.part" "$WEIGHTS"
+fi
+
 # 3) 서비스 등록. SSH를 끊거나 서버를 다시 켜도 앱이 계속 떠 있게 한다.
 sed -e "s#__APP_DIR__#$APP_DIR#g" -e "s#__USER__#$(id -un)#g" -e "s#__PORT__#$PORT#g" \
   deploy/pacs.service | sudo tee /etc/systemd/system/$SERVICE.service > /dev/null
