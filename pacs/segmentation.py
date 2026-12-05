@@ -96,6 +96,21 @@ def roi_in_lung(mask, roi):
     return round(float(box.mean()), 4) if box.size else None
 
 
+def roi_in_lung_pair(left, right, roi_a, roi_b):
+    """중재 화면 참고 표용: 두 검토자 ROI가 폐 안에 든 비율과 차이 (B - A). 판정에는 쓰지 않는다 (Issue #67).
+
+    ROI가 없으면 그 칸은 None, 둘 중 하나라도 없으면 차이도 None이다.
+    """
+    lung = left | right
+    a, b = roi_in_lung(lung, roi_a), roi_in_lung(lung, roi_b)
+    return {"a": a, "b": b, "diff": None if a is None or b is None else round(b - a, 4)}
+
+
+def matches(result, image_id, shape):
+    """저장된 분할 결과가 지금 보고 있는 영상(같은 영상 ID, 같은 크기)의 것인지. 영상을 다시 올렸으면 다를 수 있다."""
+    return result is not None and result.get("image_id") == image_id and result["left"].shape == tuple(shape)
+
+
 def encode_mask(left, right):
     m = np.zeros(left.shape, dtype=np.uint8)
     m[left] = MASK_VALUES["left"]
@@ -110,11 +125,16 @@ def decode_mask(data):
     return m == MASK_VALUES["left"], m == MASK_VALUES["right"]
 
 
-def overlay(gray, left, right):
-    """원본 위에 폐 윤곽선을 그린 컬러 영상 (왼쪽 폐 주황, 오른쪽 폐 하늘색)."""
+LUNG_COLORS = ((255, 140, 0), (77, 163, 255))  # 케이스 상세: 왼쪽 폐 주황, 오른쪽 폐 하늘색
+# 중재 화면은 A ROI(빨강)·B ROI(#4da3ff)와 겹치지 않게 두 폐를 노란색 하나로 그린다 (Issue #67)
+ARBITRATION_LUNG_COLORS = ((255, 215, 0), (255, 215, 0))
+
+
+def overlay(gray, left, right, colors=LUNG_COLORS):
+    """원본 위에 폐 윤곽선을 그린 컬러 영상. colors는 (왼쪽 폐 색, 오른쪽 폐 색) RGB."""
     rgb = cv2.cvtColor(gray, cv2.COLOR_GRAY2RGB)
     thickness = max(2, round(max(gray.shape) / 300))
-    for mask, color in ((left, (255, 140, 0)), (right, (77, 163, 255))):
+    for mask, color in zip((left, right), colors):
         contours, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         cv2.drawContours(rgb, contours, -1, color, thickness)
     return rgb
