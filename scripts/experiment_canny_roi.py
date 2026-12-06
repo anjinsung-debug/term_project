@@ -37,6 +37,31 @@ def crop(img, r):
     return img[r["y"]:r["y"] + r["h"], r["x"]:r["x"] + r["w"]]
 
 
+def _save_figure(plt, font_manager, base, r, hists):
+    """왼쪽 = ROI 위치, 오른쪽 = 가공별 ROI 밝기 히스토그램."""
+    for name in ("Malgun Gothic", "AppleGothic", "Noto Sans CJK KR", "NanumGothic"):
+        if any(name in f.name for f in font_manager.fontManager.ttflist):
+            plt.rcParams["font.family"] = name
+            break
+    plt.rcParams["axes.unicode_minus"] = False
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 5), gridspec_kw={"width_ratios": [1, 1.6]})
+    ax1.imshow(base, cmap="gray", vmin=0, vmax=255)
+    ax1.add_patch(plt.Rectangle((r["x"], r["y"]), r["w"], r["h"], fill=False, ec="#f47230", lw=2))
+    ax1.set_title(f"ROI x={r['x']}, y={r['y']}, {r['w']}×{r['h']}", fontsize=11)
+    ax1.axis("off")
+    colors = {"원본": "#1f1f1f", "어둡게": "#257de0", "대비 낮게": "#00b894", "잡음": "#f47230", "흐림": "#ee7fac"}
+    for name, hist in hists.items():
+        ax2.plot(hist, color=colors[name], lw=1.6, label=name)
+    ax2.set_xlabel("밝기 (0~255)")
+    ax2.set_ylabel("ROI 픽셀 수")
+    ax2.set_title("가공별 ROI 밝기 히스토그램 (Canny 입력)", fontsize=11, loc="left")
+    ax2.legend(frameon=False)
+    for s in ("top", "right"):
+        ax2.spines[s].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(OUT / "canny_roi_hist.png", dpi=150, facecolor="white")
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -65,32 +90,17 @@ def main():
         w.writeheader()
         w.writerows(rows)
 
-    # ROI 위치 그림 + 히스토그램
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from matplotlib import font_manager
-    for name in ("Malgun Gothic", "AppleGothic", "Noto Sans CJK KR", "NanumGothic"):
-        if any(name in f.name for f in font_manager.fontManager.ttflist):
-            plt.rcParams["font.family"] = name
-            break
-    plt.rcParams["axes.unicode_minus"] = False
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 5), gridspec_kw={"width_ratios": [1, 1.6]})
-    ax1.imshow(base, cmap="gray", vmin=0, vmax=255)
-    ax1.add_patch(plt.Rectangle((r["x"], r["y"]), r["w"], r["h"], fill=False, ec="#f47230", lw=2))
-    ax1.set_title(f"ROI x={r['x']}, y={r['y']}, {r['w']}×{r['h']}", fontsize=11)
-    ax1.axis("off")
-    colors = {"원본": "#1f1f1f", "어둡게": "#257de0", "대비 낮게": "#00b894", "잡음": "#f47230", "흐림": "#ee7fac"}
-    for name, hist in hists.items():
-        ax2.plot(hist, color=colors[name], lw=1.6, label=name)
-    ax2.set_xlabel("밝기 (0~255)")
-    ax2.set_ylabel("ROI 픽셀 수")
-    ax2.set_title("가공별 ROI 밝기 히스토그램 (Canny 입력)", fontsize=11, loc="left")
-    ax2.legend(frameon=False)
-    for s in ("top", "right"):
-        ax2.spines[s].set_visible(False)
-    fig.tight_layout()
-    fig.savefig(OUT / "canny_roi_hist.png", dpi=150, facecolor="white")
+    # ROI 위치 그림 + 히스토그램. matplotlib는 앱에 필요 없어 requirements.txt에 넣지 않았다. 없으면 표만 저장한다.
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from matplotlib import font_manager
+    except ImportError:
+        plt = None
+        print("matplotlib가 없어 그림은 건너뜁니다 (python -m pip install matplotlib 후 다시 실행).")
+    if plt is not None:
+        _save_figure(plt, font_manager, base, r, hists)
 
     keys = list(rows[0])
     table = ["| " + " | ".join(keys) + " |", "|" + "---|" * len(keys)]
@@ -100,7 +110,8 @@ def main():
         f"입력 영상: {path.name} ({base.shape[1]}x{base.shape[0]})",
         f"ROI: x={r['x']}, y={r['y']}, 가로 {r['w']}, 세로 {r['h']} (영상 오른편 폐 안쪽, 원본 픽셀 좌표)", "",
         *table, "",
-        "그림: canny_roi_hist.png (왼쪽 = ROI 위치, 오른쪽 = 가공별 ROI 밝기 히스토그램)",
+        "그림: canny_roi_hist.png (왼쪽 = ROI 위치, 오른쪽 = 가공별 ROI 밝기 히스토그램)" if plt is not None
+        else "그림: matplotlib가 없어 만들지 않음",
     ]
     (OUT / "results.md").write_text("\n".join(report), encoding="utf-8")
     print("\n".join(report))
